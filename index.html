@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Tactical Rival Shooting Range</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: #0b0f19;
+            color: #ffffff;
+        }
+
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.88);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+        }
+
+        .glass-card {
+            background: rgba(30, 41, 59, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .glass-card:hover, .glass-card.active {
+            background: rgba(59, 130, 246, 0.25);
+            border-color: rgba(96, 165, 250, 0.6);
+            transform: translateY(-2px);
+            box-shadow: 0 0 20px rgba(59, 130, 246, 0.3);
+        }
+
+        .glass-card.locked {
+            opacity: 0.6;
+            filter: grayscale(0.6);
+        }
+
+        .glass-button {
+            background: rgba(30, 41, 59, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            transition: all 0.15s ease;
+        }
+
+        .glass-button:active {
+            transform: scale(0.95);
+            background: rgba(59, 130, 246, 0.4);
+        }
+
+        .hit-popup {
+            position: absolute;
+            pointer-events: none;
+            font-weight: 900;
+            text-shadow: 0 0 10px rgba(0,255,200,0.8), 0 2px 4px rgba(0,0,0,0.9);
+            animation: floatUpAndFade 0.7s forwards ease-out;
+            z-index: 100;
+            transform: translate(-50%, -50%);
+        }
+
+        @keyframes floatUpAndFade {
+            0% {
+                opacity: 1;
+                transform: translate(-50%, -50%) scale(0.6);
+            }
+            30% {
+                opacity: 1;
+                transform: translate(-50%, -70%) scale(1.2);
+            }
+            100% {
+                opacity: 0;
+                transform: translate(-50%, -110%) scale(0.9);
+            }
+        }
+
+        .hud-shadow {
+            text-shadow: 0 2px 6px rgba(0,0,0,0.8);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.6);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(59, 130, 246, 0.4);
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-white overflow-hidden select-none">
+
+    <!-- 3D Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- START SCREEN / MENU OVERLAY -->
+    <div id="screen-start" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+        <div class="glass-panel w-full max-w-xl rounded-3xl p-5 sm:p-8 text-center flex flex-col gap-5 shadow-2xl border border-slate-700/60 max-h-[92vh] overflow-y-auto">
+            
+            <!-- User Profile Bar / Account Header -->
+            <div id="user-auth-bar" class="flex justify-between items-center bg-slate-900/90 p-3 rounded-2xl border border-slate-700">
+                <div class="flex items-center gap-2 text-left">
+                    <div class="w-9 h-9 rounded-xl bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-300 font-bold">
+                        <i id="user-avatar-icon" class="fa-solid fa-user"></i>
+                    </div>
+                    <div>
+                        <div id="user-display-name" class="text-xs font-bold text-white">게스트 사용자</div>
+                        <div id="user-status-tag" class="text-[10px] text-emerald-400 font-semibold">로컬 모드 활성화됨</div>
+                    </div>
+                </div>
+                <div class="flex gap-1.5">
+                    <button id="btn-open-login" class="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs rounded-xl transition-transform active:scale-95">
+                        계정 관리
+                    </button>
+                </div>
+            </div>
+
+            <!-- Title Header -->
+            <div id="header-title-zone" class="cursor-pointer">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 text-xs font-semibold mb-2">
+                    <span class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span> 3D TACTICAL RIVAL RANGE
+                </div>
+                <h1 class="text-3xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-400 via-cyan-400 to-indigo-400 tracking-tight select-none">
+                    라이벌 사격장 3D
+                </h1>
+                <p class="text-xs sm:text-sm text-slate-400 mt-1">3D 타겟 조준 • 실시간 반응속도 측정 • 목표 달성 무기 해금</p>
+            </div>
+
+            <!-- Weapon Selection Section -->
+            <div class="flex flex-col gap-2.5 text-left">
+                <div class="flex justify-between items-center">
+                    <label class="text-xs font-extrabold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+                        <i class="fa-solid fa-crosshairs text-cyan-400"></i> 총기 선택 (WEAPON SELECTION)
+                    </label>
+                    <button id="btn-open-dev-menu" class="hidden text-[11px] text-amber-400/80 hover:text-amber-300 font-bold bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/20">
+                        <i class="fa-solid fa-code"></i> 개발자 패널
+                    </button>
+                </div>
+                
+                <div class="grid grid-cols-2 gap-2.5" id="weapon-selector-container">
+                    <!-- Glock -->
+                    <div class="glass-card active p-3 rounded-2xl cursor-pointer" data-weapon="glock">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="font-bold text-sm text-sky-400">글록 (Glock)</span>
+                            <span class="text-[10px] bg-sky-400/20 text-sky-300 px-2 py-0.5 rounded-full font-bold">17발</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 leading-tight">빠르고 경쾌한 표준 전술 권총</p>
+                    </div>
+
+                    <!-- Desert Eagle -->
+                    <div class="glass-card p-3 rounded-2xl cursor-pointer" data-weapon="desert_eagle">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="font-bold text-sm text-amber-400">데저트 이글</span>
+                            <span class="text-[10px] bg-amber-400/20 text-amber-300 px-2 py-0.5 rounded-full font-bold">7발</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 leading-tight">강력한 파괴력 (1.2배 점수)</p>
+                    </div>
+
+                    <!-- Python Magnum -->
+                    <div class="glass-card p-3 rounded-2xl cursor-pointer" data-weapon="magnum">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="font-bold text-sm text-rose-400">파이썬 매그넘</span>
+                            <span class="text-[10px] bg-rose-400/20 text-rose-300 px-2 py-0.5 rounded-full font-bold">6발</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 leading-tight">6발 매그넘 리볼버 (1.5배 점수)</p>
+                    </div>
+
+                    <!-- AKM (Locked Target) -->
+                    <div id="card-akm" class="glass-card locked p-3 rounded-2xl cursor-pointer relative" data-weapon="akm">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="font-bold text-sm text-emerald-400">AKM 돌격소총</span>
+                            <span class="text-[10px] bg-emerald-400/20 text-emerald-300 px-2 py-0.5 rounded-full font-bold">30발</span>
+                        </div>
+                        <p id="akm-status-text" class="text-[11px] text-amber-400 font-semibold leading-tight flex items-center gap-1">
+                            <i class="fa-solid fa-lock text-xs"></i> 30초 타임어택 1500점 달성시 해금
+                        </p>
+                    </div>
+
+                    <!-- Secret 1 (Plasma) -->
+                    <div id="card-secret1" class="glass-card locked hidden p-3 rounded-2xl cursor-pointer border-cyan-500/50" data-weapon="secret1">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="font-bold text-sm text-cyan-300">🔮 플라즈마 캐논</span>
+                            <span class="text-[10px] bg-cyan-400/20 text-cyan-300 px-2 py-0.5 rounded-full font-bold">∞발</span>
+                        </div>
+                        <p class="text-[11px] text-cyan-400/80 leading-tight">무제한 에너제틱 빔 (2배 점수)</p>
+                    </div>
+
+                    <!-- Secret 2 (Railgun) -->
+                    <div id="card-secret2" class="glass-card locked hidden p-3 rounded-2xl cursor-pointer border-purple-500/50" data-weapon="secret2">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="font-bold text-sm text-purple-300">⚡ 사이버 레일건</span>
+                            <span class="text-[10px] bg-purple-400/20 text-purple-300 px-2 py-0.5 rounded-full font-bold">10발</span>
+                        </div>
+                        <p class="text-[11px] text-purple-400/80 leading-tight">초고속 관통포 (3배 점수)</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Game Mode Selector -->
+            <div class="flex flex-col gap-2 text-left">
+                <label class="text-xs font-extrabold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+                    <i class="fa-solid fa-trophy text-amber-400"></i> 게임 모드 (GAME MODE)
+                </label>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <button type="button" id="menu-mode-practice" class="py-2.5 px-3 rounded-xl border border-cyan-500/60 bg-cyan-500/20 text-cyan-300 font-bold text-xs flex flex-col items-center gap-0.5 transition-all">
+                        <span>🎯 연습 사격 모드</span>
+                        <span class="text-[10px] text-slate-400 font-normal">시간 제한 없이 자유 연습</span>
+                    </button>
+                    <button type="button" id="menu-mode-timeattack" class="py-2.5 px-3 rounded-xl border border-slate-700 bg-slate-900/60 text-slate-400 font-bold text-xs flex flex-col items-center gap-0.5 transition-all">
+                        <span>⏱️ 30초 타임어택</span>
+                        <span class="text-[10px] text-slate-400 font-normal">1500점 달성 시 AKM 해금!</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Start Game Button -->
+            <button id="btn-start-game" class="w-full py-4 bg-gradient-to-r from-amber-500 via-cyan-500 to-indigo-600 hover:from-amber-400 hover:to-indigo-500 text-white font-black text-lg rounded-2xl shadow-lg shadow-cyan-500/20 active:scale-98 transition-transform flex items-center justify-center gap-2">
+                <i class="fa-solid fa-play"></i>
+                <span>사격장 입장 (START RANGE)</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- DEVELOPER SECRET MODAL PANEL -->
+    <div id="modal-dev" class="fixed inset-0 bg-black/80 backdrop-blur-lg z-50 flex items-center justify-center p-4 hidden">
+        <div class="glass-panel w-full max-w-xl rounded-3xl p-6 text-center border border-amber-500/40 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center mb-3">
+                <div class="flex items-center gap-2 text-amber-400 font-black text-lg">
+                    <i class="fa-solid fa-user-ninja"></i> 개발자 관리 콘솔 (DEV CONSOLE)
+                </div>
+                <button id="btn-close-dev" class="text-slate-400 hover:text-white p-1">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+
+            <!-- DEV LOGIN VIEW -->
+            <div id="dev-login-view" class="flex flex-col gap-3 my-2">
+                <p class="text-xs text-slate-400 text-left leading-relaxed">
+                    개발자 비밀번호를 입력하여 관리자 기능을 활성화하세요. (비밀번호: <code class="text-amber-300">dkstnls</code> 또는 <code class="text-amber-300">dkstnals</code>)
+                </p>
+                <div class="text-left">
+                    <label class="text-xs font-bold text-slate-300 mb-1 block">개발자 비밀번호</label>
+                    <input type="password" id="dev-password-input" placeholder="비밀번호 입력..." class="w-full px-4 py-3 bg-slate-900/90 border border-slate-700 rounded-xl text-amber-300 text-sm focus:outline-none focus:border-amber-400 placeholder:text-slate-600">
+                </div>
+                <button id="dev-btn-login" class="w-full py-3 bg-gradient-to-r from-amber-500 to-yellow-500 font-bold text-slate-950 rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform">
+                    <i class="fa-solid fa-key"></i>
+                    <span>개발자 콘솔 로그인</span>
+                </button>
+            </div>
+
+            <!-- DEV CONTROLS VIEW -->
+            <div id="dev-controls-view" class="flex flex-col gap-3 hidden">
+                <div class="flex border-b border-slate-700/80 mb-2 gap-1">
+                    <button id="tab-dev-gift" class="py-2 px-3 text-xs font-bold text-amber-400 border-b-2 border-amber-400">총기/점수 해금</button>
+                    <button id="tab-dev-logs" class="py-2 px-3 text-xs font-bold text-slate-400 hover:text-slate-200">📜 실행 로그</button>
+                </div>
+
+                <div id="dev-panel-tab-gift" class="flex flex-col gap-3">
+                    <div class="grid grid-cols-2 gap-2">
+                        <button id="dev-btn-score-dup" class="py-3 px-2 bg-gradient-to-r from-amber-500 to-yellow-500 font-bold text-slate-950 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition-transform">
+                            <i class="fa-solid fa-copy"></i>
+                            <span>현재 점수 2배</span>
+                        </button>
+                        <div class="flex gap-1">
+                            <input type="number" id="dev-input-custom-score" placeholder="점수 입력" class="w-2/3 px-2 py-2 bg-slate-900 border border-slate-700 rounded-xl text-cyan-300 text-xs text-center focus:outline-none focus:border-cyan-400">
+                            <button id="dev-btn-set-score" class="w-1/3 bg-cyan-600 hover:bg-cyan-500 font-bold text-white rounded-xl text-xs active:scale-95 transition-transform">
+                                설정
+                            </button>
+                        </div>
+                    </div>
+
+                    <button id="dev-btn-unlock-akm" class="w-full py-2.5 bg-slate-800 border border-emerald-500/50 hover:bg-emerald-950 font-bold text-emerald-300 rounded-xl text-xs flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-unlock"></i>
+                        <span>AKM 즉시 해금하기</span>
+                    </button>
+
+                    <button id="dev-btn-unlock-secrets" class="w-full py-2.5 bg-slate-800 border border-purple-500/50 hover:bg-purple-950 font-bold text-purple-300 rounded-xl text-xs flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i>
+                        <span>비밀 총기 2종 해금 (플라즈마 & 레일건)</span>
+                    </button>
+                </div>
+
+                <div id="dev-panel-tab-logs" class="flex flex-col gap-2 hidden">
+                    <div id="dev-logs-container" class="max-h-56 overflow-y-auto flex flex-col gap-1.5 text-left font-mono text-[11px] bg-slate-950 p-3 rounded-xl border border-slate-800">
+                        <div class="text-xs text-slate-400">[SYSTEM] 콘솔이 초기화되었습니다.</div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="dev-msg-box" class="mt-3 text-xs font-bold text-emerald-400 h-5"></div>
+        </div>
+    </div>
+
+    <!-- USER LOGIN & SIGNUP MODAL -->
+    <div id="modal-auth" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4 hidden">
+        <div class="glass-panel w-full max-w-sm rounded-3xl p-6 text-center border border-slate-700 shadow-2xl">
+            <div class="flex justify-between items-center mb-4">
+                <h3 id="auth-modal-title" class="text-lg font-black text-cyan-400">비밀번호 로그인 / 회원가입</h3>
+                <button id="btn-close-auth" class="text-slate-400 hover:text-white">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="flex flex-col gap-3">
+                <div class="text-left">
+                    <label class="text-xs font-extrabold text-slate-300">비밀번호</label>
+                    <input type="password" id="auth-input-pass" placeholder="사용할 비밀번호 입력..." class="w-full mt-1 px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-cyan-300 focus:outline-none focus:border-cyan-400">
+                </div>
+                <div class="grid grid-cols-2 gap-2 mt-1">
+                    <button id="btn-login-pass" class="py-2.5 bg-cyan-600 hover:bg-cyan-500 font-bold text-white rounded-xl text-xs shadow-lg active:scale-95 transition-transform">
+                        로그인
+                    </button>
+                    <button id="btn-signup-pass" class="py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 font-bold text-slate-200 rounded-xl text-xs active:scale-95 transition-transform">
+                        회원가입
+                    </button>
+                </div>
+                <div id="auth-msg-box" class="text-[11px] font-bold text-amber-400 h-4 mt-1"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- IN-GAME HUD UI OVERLAY -->
+    <div id="ui-layer" class="relative z-10 w-full h-full flex flex-col justify-between p-3 sm:p-5 pointer-events-none hidden">
+        
+        <!-- Top HUD Header: Performance Dashboard -->
+        <div class="w-full flex flex-col gap-2 pointer-events-auto">
+            <!-- Main Stats Row -->
+            <div class="grid grid-cols-4 gap-1.5 sm:gap-2 w-full max-w-2xl mx-auto">
+                
+                <!-- 5s Hit Rate -->
+                <div class="glass-panel rounded-xl p-2 sm:p-3 text-center border-l-4 border-amber-500">
+                    <div class="text-[10px] sm:text-xs text-amber-400 font-bold uppercase tracking-wider">5초당 명중수</div>
+                    <div id="stat-5s-hits" class="text-lg sm:text-3xl font-black text-amber-300 hud-shadow">0.0</div>
+                    <div class="text-[9px] text-slate-400 hidden sm:block">최근 5초 실시간</div>
+                </div>
+
+                <!-- Accuracy Rate -->
+                <div class="glass-panel rounded-xl p-2 sm:p-3 text-center border-l-4 border-emerald-500">
+                    <div class="text-[10px] sm:text-xs text-emerald-400 font-bold uppercase tracking-wider">명중률</div>
+                    <div id="stat-accuracy" class="text-lg sm:text-3xl font-black text-emerald-300 hud-shadow">100%</div>
+                    <div id="stat-shots-detail" class="text-[9px] text-slate-400">0 / 0 발</div>
+                </div>
+
+                <!-- Score -->
+                <div class="glass-panel rounded-xl p-2 sm:p-3 text-center border-l-4 border-cyan-500">
+                    <div class="text-[10px] sm:text-xs text-cyan-400 font-bold uppercase tracking-wider">점수</div>
+                    <div id="stat-score" class="text-lg sm:text-3xl font-black text-cyan-300 hud-shadow">0</div>
+                    <div id="stat-combo" class="text-[9px] text-cyan-400 font-bold">COMBO x0</div>
+                </div>
+
+                <!-- Avg Reaction Time -->
+                <div class="glass-panel rounded-xl p-2 sm:p-3 text-center border-l-4 border-indigo-500">
+                    <div class="text-[10px] sm:text-xs text-indigo-400 font-bold uppercase tracking-wider">반응 속도</div>
+                    <div id="stat-reaction" class="text-lg sm:text-3xl font-black text-indigo-300 hud-shadow">0ms</div>
+                    <div class="text-[9px] text-slate-400 hidden sm:block">평균 타격시간</div>
+                </div>
+            </div>
+
+            <!-- Mode Banner & Quick Status Bar -->
+            <div class="flex justify-between items-center max-w-2xl mx-auto w-full px-1">
+                <div class="flex items-center space-x-2">
+                    <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span id="mode-badge" class="text-xs font-semibold text-slate-300 bg-slate-900/80 px-2.5 py-1 rounded-full border border-slate-700">
+                        🎯 연습 사격 모드
+                    </span>
+                    <span id="weapon-badge" class="text-xs font-extrabold text-amber-400 bg-amber-950/60 px-2.5 py-1 rounded-full border border-amber-800">
+                        글록
+                    </span>
+                </div>
+                <div id="time-attack-timer" class="hidden text-xs sm:text-sm font-bold text-rose-400 bg-rose-950/60 px-3 py-1 rounded-full border border-rose-800">
+                    ⏱️ 남은 시간: <span id="timer-val">30</span>s
+                </div>
+            </div>
+        </div>
+
+        <!-- Hit Floating Text Effects Container -->
+        <div id="hit-effects-container" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+
+        <!-- Bottom Controls -->
+        <div class="w-full max-w-2xl mx-auto flex justify-between items-end gap-1.5 sm:gap-2 pointer-events-auto mb-1">
+            <div class="flex gap-1.5 sm:gap-2">
+                <button id="btn-sound" class="glass-button w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-slate-200 hover:text-white" title="사운드 설정">
+                    <i id="icon-sound" class="fa-solid fa-volume-high text-base sm:text-lg"></i>
+                </button>
+                <button id="btn-laser" class="glass-button w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-rose-400 hover:text-rose-300" title="조준 가이드">
+                    <i class="fa-solid fa-crosshairs text-base sm:text-lg"></i>
+                </button>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3 bg-slate-900/90 backdrop-blur px-3 sm:px-4 py-1.5 sm:py-2 rounded-2xl border border-slate-700 shadow-lg">
+                <div class="flex items-center gap-1.5 sm:gap-2">
+                    <i class="fa-solid fa-gun text-amber-400 text-base sm:text-lg"></i>
+                    <div class="text-left">
+                        <div class="text-[9px] sm:text-[10px] text-slate-400 font-bold uppercase leading-none">탄약</div>
+                        <div class="text-base sm:text-lg font-black text-amber-300 leading-none mt-0.5"><span id="stat-ammo-current">17</span> / <span id="stat-ammo-max">17</span></div>
+                    </div>
+                </div>
+                <button id="btn-reload" class="glass-button px-3 sm:px-4 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-extrabold text-amber-400 hover:bg-amber-500/20 active:scale-95 transition-all border-amber-500/40">
+                    <i id="icon-reload" class="fa-solid fa-rotate text-xs sm:text-sm"></i>
+                    <span>재장전</span>
+                </button>
+            </div>
+
+            <div class="flex gap-1.5 sm:gap-2">
+                <button id="btn-menu" class="glass-button px-2.5 sm:px-3.5 h-10 sm:h-11 rounded-xl flex items-center gap-1.5 text-xs font-bold text-amber-300 hover:bg-slate-800" title="메뉴">
+                    <i class="fa-solid fa-sliders"></i>
+                    <span class="hidden sm:inline">메뉴</span>
+                </button>
+                <button id="btn-reset" class="glass-button px-2.5 sm:px-3.5 h-10 sm:h-11 rounded-xl flex items-center gap-1.5 text-xs font-bold text-rose-400 hover:bg-slate-800" title="리셋">
+                    <i class="fa-solid fa-rotate-right"></i>
+                    <span class="hidden sm:inline">리셋</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Over Result Modal -->
+    <div id="modal-result" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4 hidden">
+        <div class="glass-panel w-full max-w-md rounded-2xl p-6 text-center border border-slate-700 shadow-2xl">
+            <div class="w-16 h-16 bg-gradient-to-tr from-amber-500 to-yellow-300 rounded-full flex items-center justify-center mx-auto mb-4 text-slate-950 font-black text-2xl shadow-lg">
+                <i class="fa-solid fa-trophy"></i>
+            </div>
+            <h2 class="text-2xl font-black text-white mb-1">사격 종료!</h2>
+            <p id="res-akm-unlock-notice" class="text-xs text-amber-400 font-bold mb-4">30초 타임어택 경기 결과</p>
+
+            <div class="grid grid-cols-2 gap-3 mb-6">
+                <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+                    <div class="text-[10px] text-slate-400 uppercase font-semibold">최종 점수</div>
+                    <div id="res-score" class="text-2xl font-black text-cyan-400">0</div>
+                </div>
+                <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+                    <div class="text-[10px] text-slate-400 uppercase font-semibold">명중률</div>
+                    <div id="res-accuracy" class="text-2xl font-black text-emerald-400">0%</div>
+                </div>
+                <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+                    <div class="text-[10px] text-slate-400 uppercase font-semibold">5초당 명중수</div>
+                    <div id="res-5s-hits" class="text-xl font-bold text-amber-300">0.0</div>
+                </div>
+                <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+                    <div class="text-[10px] text-slate-400 uppercase font-semibold">평균 반응속도</div>
+                    <div id="res-reaction" class="text-xl font-bold text-indigo-300">0ms</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button id="btn-result-restart" class="flex-1 py-3 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-xl text-xs active:scale-95 transition-transform">
+                    다시 도전
+                </button>
+                <button id="btn-result-menu" class="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold rounded-xl text-xs active:scale-95 transition-transform">
+                    메인 메뉴
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript Game Logic -->
+    <script>
+        // --- GAME CONFIG & STATE ---
+        const WEAPONS = {
+            glock: { name: '글록', ammo: 17, multiplier: 1.0, fireRate: 150 },
+            desert_eagle: { name: '데저트 이글', ammo: 7, multiplier: 1.2, fireRate: 350 },
+            magnum: { name: '파이썬 매그넘', ammo: 6, multiplier: 1.5, fireRate: 400 },
+            akm: { name: 'AKM', ammo: 30, multiplier: 1.1, fireRate: 100 },
+            secret1: { name: '플라즈마 캐논', ammo: Infinity, multiplier: 2.0, fireRate: 120 },
+            secret2: { name: '사이버 레일건', ammo: 10, multiplier: 3.0, fireRate: 500 }
+        };
+
+        const state = {
+            selectedWeapon: 'glock',
+            gameMode: 'practice', // 'practice' | 'timeattack'
+            score: 0,
+            combo: 0,
+            totalShots: 0,
+            totalHits: 0,
+            currentAmmo: 17,
+            soundEnabled: true,
+            laserEnabled: true,
+            akmUnlocked: false,
+            secretsUnlocked: false,
+            
+            // Stats
+            hitTimestamps: [],
+            reactionTimes: [],
+            targetSpawnTime: 0,
+            
+            // Timer
+            timeRemaining: 30,
+            timerInterval: null,
+            isPlaying: false,
+            
+            // Audio Context
+            audioCtx: null
+        };
+
+        // --- THREE.JS SCENE SETUP ---
+        let scene, camera, renderer, raycaster, mouse;
+        let targets = [];
+        let particles = [];
+        let laserLine = null;
+
+        function init3D() {
+            const container = document.getElementById('canvas-container');
+            
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0e17);
+            scene.fog = new THREE.FogExp2(0x0a0e17, 0.025);
+
+            camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 1.6, 5);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            container.appendChild(renderer.domElement);
+
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffeedd, 0.8);
+            dirLight.position.set(5, 10, 7);
+            dirLight.castShadow = true;
+            scene.add(dirLight);
+
+            const cyanLight = new THREE.PointLight(0x00f3ff, 1, 15);
+            cyanLight.position.set(-5, 2, -10);
+            scene.add(cyanLight);
+
+            // Shooting Range Environment
+            createEnvironment();
+
+            // Spawn Initial Targets
+            for (let i = 0; i < 5; i++) {
+                spawnTarget();
+            }
+
+            // Laser guide
+            const laserGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), new THREE.Vector3(0,0,-20)]);
+            const laserMat = new THREE.LineBasicMaterial({ color: 0xff0044, transparent: true, opacity: 0.5 });
+            laserLine = new THREE.Line(laserGeo, laserMat);
+            laserLine.visible = state.laserEnabled;
+            scene.add(laserLine);
+
+            // Events
+            window.addEventListener('resize', onWindowResize);
+            container.addEventListener('pointerdown', onCanvasClick);
+            container.addEventListener('pointermove', onPointerMove);
+
+            animate();
+        }
+
+        function createEnvironment() {
+            // Floor Grid
+            const gridHelper = new THREE.GridHelper(60, 30, 0x00f3ff, 0x1e293b);
+            gridHelper.position.y = 0;
+            scene.add(gridHelper);
+
+            // Back Wall
+            const wallGeo = new THREE.PlaneGeometry(60, 20);
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+            const backWall = new THREE.Mesh(wallGeo, wallMat);
+            backWall.position.set(0, 10, -30);
+            scene.add(backWall);
+
+            // Shooting Stand / Counter
+            const deskGeo = new THREE.BoxGeometry(10, 0.8, 1.2);
+            const deskMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.4 });
+            const desk = new THREE.Mesh(deskGeo, deskMat);
+            desk.position.set(0, 0.4, 3.8);
+            scene.add(desk);
+        }
+
+        function spawnTarget() {
+            const group = new THREE.Group();
+
+            // Outer Stand Post
+            const postGeo = new THREE.CylinderGeometry(0.05, 0.05, 2);
+            const postMat = new THREE.MeshStandardMaterial({ color: 0x475569 });
+            const post = new THREE.Mesh(postGeo, postMat);
+            post.position.y = 1;
+            group.add(post);
+
+            // Target Plate Outer Ring
+            const ringGeo = new THREE.CylinderGeometry(0.7, 0.7, 0.05, 32);
+            ringGeo.rotateX(Math.PI / 2);
+            const ringMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            ring.position.y = 1.8;
+            group.add(ring);
+
+            // Bullseye Ring
+            const bullGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.06, 32);
+            bullGeo.rotateX(Math.PI / 2);
+            const bullMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.2 });
+            const bull = new THREE.Mesh(bullGeo, bullMat);
+            bull.position.y = 1.8;
+            group.add(bull);
+
+            // Center Point
+            const centerGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.07, 32);
+            centerGeo.rotateX(Math.PI / 2);
+            const centerMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.1 });
+            const center = new THREE.Mesh(centerGeo, centerMat);
+            center.position.y = 1.8;
+            group.add(center);
+
+            // Position target randomly
+            const x = (Math.random() - 0.5) * 14;
+            const z = -8 - Math.random() * 18;
+            group.position.set(x, 0, z);
+
+            scene.add(group);
+            targets.push({ mesh: group, hit: false, spawnTime: Date.now() });
+        }
+
+        function createHitParticles(pos) {
+            for (let i = 0; i < 12; i++) {
+                const pGeo = new THREE.SphereGeometry(0.04, 8, 8);
+                const pMat = new THREE.MeshBasicMaterial({ color: 0x00f3ff });
+                const particle = new THREE.Mesh(pGeo, pMat);
+                particle.position.copy(pos);
+                
+                const vel = new THREE.Vector3(
+                    (Math.random() - 0.5) * 4,
+                    Math.random() * 4,
+                    (Math.random() - 0.5) * 4
+                );
+                
+                scene.add(particle);
+                particles.push({ mesh: particle, velocity: vel, life: 1.0 });
+            }
+        }
+
+        // --- WEB AUDIO API SOUND SYSTEM ---
+        function initAudio() {
+            if (!state.audioCtx) {
+                state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        function playSound(type) {
+            if (!state.soundEnabled || !state.audioCtx) return;
+            const ctx = state.audioCtx;
+
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+
+            const now = ctx.currentTime;
+
+            if (type === 'shot') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.exponentialRampToValueAtTime(40, now + 0.12);
+                gain.gain.setValueAtTime(0.4, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+                osc.start(now);
+                osc.stop(now + 0.12);
+            } else if (type === 'hit') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(800, now);
+                osc.frequency.exponentialRampToValueAtTime(1200, now + 0.08);
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.08);
+                osc.start(now);
+                osc.stop(now + 0.08);
+            } else if (type === 'reload') {
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(200, now);
+                osc.frequency.setValueAtTime(400, now + 0.1);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+                osc.start(now);
+                osc.stop(now + 0.25);
+            } else if (type === 'empty') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(150, now);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.05);
+                osc.start(now);
+                osc.stop(now + 0.05);
+            }
+        }
+
+        // --- SHOOTING LOGIC ---
+        function onPointerMove(e) {
+            mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+            if (laserLine && state.laserEnabled) {
+                raycaster.setFromCamera(mouse, camera);
+                const ray = raycaster.ray;
+                laserLine.geometry.setFromPoints([
+                    camera.position,
+                    ray.at(25, new THREE.Vector3())
+                ]);
+            }
+        }
+
+        function onCanvasClick(e) {
+            if (!state.isPlaying) return;
+
+            // Check Ammo
+            if (state.currentAmmo <= 0) {
+                playSound('empty');
+                showHitPopup(e.clientX, e.clientY, '탄약 부족! (R키)', '#ef4444');
+                return;
+            }
+
+            // Consume Ammo
+            if (state.currentAmmo !== Infinity) {
+                state.currentAmmo--;
+                updateAmmoUI();
+            }
+
+            playSound('shot');
+            state.totalShots++;
+
+            // Raycast target detection
+            raycaster.setFromCamera(mouse, camera);
+            const targetMeshes = targets.map(t => t.mesh);
+            const intersects = raycaster.intersectObjects(targetMeshes, true);
+
+            if (intersects.length > 0) {
+                const hitObj = intersects[0];
+                let targetIndex = targets.findIndex(t => t.mesh === hitObj.object.parent || t.mesh === hitObj.object);
+                
+                if (targetIndex !== -1 && !targets[targetIndex].hit) {
+                    const hitTarget = targets[targetIndex];
+                    hitTarget.hit = true;
+
+                    // Calculate Reaction Time
+                    const reactionTime = Date.now() - hitTarget.spawnTime;
+                    state.reactionTimes.push(reactionTime);
+
+                    // Score calculation
+                    const basePoints = 100;
+                    const wMultiplier = WEAPONS[state.selectedWeapon].multiplier;
+                    const points = Math.round(basePoints * wMultiplier);
+
+                    state.score += points;
+                    state.combo++;
+                    state.totalHits++;
+                    state.hitTimestamps.push(Date.now());
+
+                    playSound('hit');
+                    createHitParticles(hitObj.point);
+
+                    // Show Hit Popup
+                    showHitPopup(e.clientX, e.clientY, `+${points} (${reactionTime}ms)`, '#38bdf8');
+
+                    // Animate target fall and respawn
+                    scene.remove(hitTarget.mesh);
+                    targets.splice(targetIndex, 1);
+                    setTimeout(spawnTarget, 400);
+                }
+            } else {
+                state.combo = 0; // Miss resets combo
+            }
+
+            updateHUD();
+        }
+
+        function reloadWeapon() {
+            const maxAmmo = WEAPONS[state.selectedWeapon].ammo;
+            if (state.currentAmmo === maxAmmo) return;
+
+            const reloadBtnIcon = document.getElementById('icon-reload');
+            if (reloadBtnIcon) reloadBtnIcon.classList.add('animate-spin');
+
+            playSound('reload');
+            setTimeout(() => {
+                state.currentAmmo = maxAmmo;
+                updateAmmoUI();
+                if (reloadBtnIcon) reloadBtnIcon.classList.remove('animate-spin');
+            }, 600);
+        }
+
+        function showHitPopup(x, y, text, color) {
+            const container = document.getElementById('hit-effects-container');
+            const popup = document.createElement('div');
+            popup.className = 'hit-popup';
+            popup.style.left = `${x}px`;
+            popup.style.top = `${y}px`;
+            popup.style.color = color || '#00f3ff';
+            popup.innerText = text;
+
+            container.appendChild(popup);
+            setTimeout(() => popup.remove(), 700);
+        }
+
+        // --- STATS CALCULATIONS & HUD ---
+        function updateHUD() {
+            // Calculate 5s Hits
+            const now = Date.now();
+            state.hitTimestamps = state.hitTimestamps.filter(t => now - t <= 5000);
+            const hitsIn5s = state.hitTimestamps.length;
+
+            document.getElementById('stat-5s-hits').innerText = hitsIn5s.toFixed(1);
+
+            // Accuracy
+            const accuracy = state.totalShots > 0 ? Math.round((state.totalHits / state.totalShots) * 100) : 100;
+            document.getElementById('stat-accuracy').innerText = `${accuracy}%`;
+            document.getElementById('stat-shots-detail').innerText = `${state.totalHits} / ${state.totalShots} 발`;
+
+            // Score & Combo
+            document.getElementById('stat-score').innerText = state.score;
+            document.getElementById('stat-combo').innerText = `COMBO x${state.combo}`;
+
+            // Avg Reaction Time
+            const avgReaction = state.reactionTimes.length > 0 
+                ? Math.round(state.reactionTimes.reduce((a, b) => a + b, 0) / state.reactionTimes.length) 
+                : 0;
+            document.getElementById('stat-reaction').innerText = `${avgReaction}ms`;
+        }
+
+        function updateAmmoUI() {
+            const current = state.currentAmmo === Infinity ? '∞' : state.currentAmmo;
+            const max = WEAPONS[state.selectedWeapon].ammo === Infinity ? '∞' : WEAPONS[state.selectedWeapon].ammo;
+            document.getElementById('stat-ammo-current').innerText = current;
+            document.getElementById('stat-ammo-max').innerText = max;
+        }
+
+        // --- GAME CONTROLS & TIMERS ---
+        function startGame() {
+            initAudio();
+            state.score = 0;
+            state.combo = 0;
+            state.totalShots = 0;
+            state.totalHits = 0;
+            state.hitTimestamps = [];
+            state.reactionTimes = [];
+            state.currentAmmo = WEAPONS[state.selectedWeapon].ammo;
+            state.isPlaying = true;
+
+            document.getElementById('screen-start').classList.add('hidden');
+            document.getElementById('ui-layer').classList.remove('hidden');
+
+            updateAmmoUI();
+            updateHUD();
+
+            const timeBadge = document.getElementById('time-attack-timer');
+            if (state.gameMode === 'timeattack') {
+                timeBadge.classList.remove('hidden');
+                state.timeRemaining = 30;
+                document.getElementById('timer-val').innerText = state.timeRemaining;
+
+                clearInterval(state.timerInterval);
+                state.timerInterval = setInterval(() => {
+                    state.timeRemaining--;
+                    document.getElementById('timer-val').innerText = state.timeRemaining;
+                    if (state.timeRemaining <= 0) {
+                        endGame();
+                    }
+                }, 1000);
+            } else {
+                timeBadge.classList.add('hidden');
+            }
+        }
+
+        function endGame() {
+            state.isPlaying = false;
+            clearInterval(state.timerInterval);
+
+            // Check AKM Unlock
+            let akmMessage = "30초 타임어택 경기 결과";
+            if (state.gameMode === 'timeattack' && state.score >= 1500 && !state.akmUnlocked) {
+                state.akmUnlocked = true;
+                unlockWeaponCard('akm');
+                akmMessage = "🎉 축하합니다! 1,500점 달성으로 AKM이 해금되었습니다!";
+            }
+
+            document.getElementById('res-akm-unlock-notice').innerText = akmMessage;
+            document.getElementById('res-score').innerText = state.score;
+            const accuracy = state.totalShots > 0 ? Math.round((state.totalHits / state.totalShots) * 100) : 100;
+            document.getElementById('res-accuracy').innerText = `${accuracy}%`;
+            document.getElementById('res-5s-hits').innerText = (state.hitTimestamps.length).toFixed(1);
+            
+            const avgReaction = state.reactionTimes.length > 0 
+                ? Math.round(state.reactionTimes.reduce((a, b) => a + b, 0) / state.reactionTimes.length) 
+                : 0;
+            document.getElementById('res-reaction').innerText = `${avgReaction}ms`;
+
+            document.getElementById('modal-result').classList.remove('hidden');
+        }
+
+        function unlockWeaponCard(id) {
+            const card = document.querySelector(`[data-weapon="${id}"]`);
+            if (card) {
+                card.classList.remove('locked', 'hidden');
+                const statusText = card.querySelector('#akm-status-text');
+                if (statusText) statusText.innerHTML = `<span class="text-emerald-400 font-bold"><i class="fa-solid fa-check"></i> 사용 가능</span>`;
+            }
+        }
+
+        // --- ANIMATION LOOP ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Particle Updates
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.mesh.position.addScaledVector(p.velocity, 0.016);
+                p.life -= 0.03;
+                p.mesh.scale.setScalar(p.life);
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    particles.splice(i, 1);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // --- UI EVENT BINDINGS ---
+        window.addEventListener('DOMContentLoaded', () => {
+            init3D();
+
+            const DEV_PASSWORDS = ['dkstnls', 'dkstnals', 'admin', 'dev123'];
+
+            function isDevPassword(pass) {
+                return DEV_PASSWORDS.includes(pass);
+            }
+
+            function activateDevAccess() {
+                state.akmUnlocked = true;
+                state.secretsUnlocked = true;
+                unlockWeaponCard('akm');
+                unlockWeaponCard('secret1');
+                unlockWeaponCard('secret2');
+
+                // 개발자 로그인 성공 시에만 버튼 표시
+                document.getElementById('btn-open-dev-menu')?.classList.remove('hidden');
+                document.getElementById('dev-login-view')?.classList.add('hidden');
+                document.getElementById('dev-controls-view')?.classList.remove('hidden');
+                document.getElementById('user-display-name').innerText = '🔑 개발자 계정';
+                document.getElementById('user-status-tag').innerText = '개발자 패널 및 전 무기 해금됨';
+                document.getElementById('user-status-tag').className = 'text-[10px] text-amber-400 font-semibold';
+            }
+
+            // Key Bindings
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'r' || e.key === 'R' || e.key === 'ㄱ') {
+                    reloadWeapon();
+                }
+            });
+
+            document.getElementById('dev-btn-login').addEventListener('click', () => {
+                const inputPass = document.getElementById('dev-password-input').value;
+                if (isDevPassword(inputPass)) {
+                    activateDevAccess();
+                    document.getElementById('dev-msg-box').className = "mt-3 text-xs font-bold text-emerald-400 h-5";
+                    document.getElementById('dev-msg-box').innerText = "개발자 인증 성공! 전 무기가 해금되었습니다.";
+                } else {
+                    document.getElementById('dev-msg-box').className = "mt-3 text-xs font-bold text-rose-400 h-5";
+                    document.getElementById('dev-msg-box').innerText = "비밀번호가 올바르지 않습니다.";
+                }
+            });
+
+            function getAccounts() {
+                try {
+                    return JSON.parse(localStorage.getItem('rival_range_users') || '[]');
+                } catch(e) {
+                    return [];
+                }
+            }
+
+            function saveAccount(pass) {
+                const accounts = getAccounts();
+                if (!accounts.includes(pass)) {
+                    accounts.push(pass);
+                    localStorage.setItem('rival_range_users', JSON.stringify(accounts));
+                }
+            }
+
+            const btnLoginPass = document.getElementById('btn-login-pass');
+            const btnSignupPass = document.getElementById('btn-signup-pass');
+            const authMsgBox = document.getElementById('auth-msg-box');
+            const authInputPass = document.getElementById('auth-input-pass');
+
+            if (btnSignupPass) {
+                btnSignupPass.addEventListener('click', () => {
+                    const pass = authInputPass.value.trim();
+                    if (!pass) {
+                        authMsgBox.className = "text-[11px] font-bold text-rose-400 h-4";
+                        authMsgBox.innerText = "비밀번호를 입력해주세요.";
+                        return;
+                    }
+
+                    const accounts = getAccounts();
+                    if (accounts.includes(pass)) {
+                        authMsgBox.className = "text-[11px] font-bold text-amber-400 h-4";
+                        authMsgBox.innerText = "이미 등록된 비밀번호입니다. 로그인하세요.";
+                        return;
+                    }
+
+                    saveAccount(pass);
+                    authMsgBox.className = "text-[11px] font-bold text-emerald-400 h-4";
+                    authMsgBox.innerText = "회원가입 완료! 로그인 처리 중...";
+
+                    setTimeout(() => processUserLogin(pass), 400);
+                });
+            }
+
+            if (btnLoginPass) {
+                btnLoginPass.addEventListener('click', () => {
+                    const pass = authInputPass.value.trim();
+                    if (!pass) {
+                        authMsgBox.className = "text-[11px] font-bold text-rose-400 h-4";
+                        authMsgBox.innerText = "비밀번호를 입력해주세요.";
+                        return;
+                    }
+
+                    const accounts = getAccounts();
+                    if (isDevPassword(pass) || accounts.includes(pass)) {
+                        processUserLogin(pass);
+                    } else {
+                        authMsgBox.className = "text-[11px] font-bold text-rose-400 h-4";
+                        authMsgBox.innerText = "등록되지 않은 비밀번호입니다.";
+                    }
+                });
+            }
+
+            function processUserLogin(pass) {
+                document.getElementById('modal-auth').classList.add('hidden');
+                
+                if (isDevPassword(pass)) {
+                    activateDevAccess();
+                } else {
+                    document.getElementById('user-display-name').innerText = `회원 (ID: ***${pass.slice(-2)})`;
+                    document.getElementById('user-status-tag').innerText = '로그인 세션 활성화';
+                    document.getElementById('user-status-tag').className = 'text-[10px] text-emerald-400 font-semibold';
+                }
+            }
+
+            // Weapon Selector Click
+            document.querySelectorAll('#weapon-selector-container .glass-card').forEach(card => {
+                card.addEventListener('click', () => {
+                    const weaponId = card.getAttribute('data-weapon');
+                    
+                    if (card.classList.contains('locked')) {
+                        alert('해당 무기는 아직 잠겨있습니다! 조건 달성 후 이용 가능합니다.');
+                        return;
+                    }
+
+                    document.querySelectorAll('#weapon-selector-container .glass-card').forEach(c => c.classList.remove('active'));
+                    card.classList.add('active');
+
+                    state.selectedWeapon = weaponId;
+                    document.getElementById('weapon-badge').innerText = WEAPONS[weaponId].name;
+                });
+            });
+
+            // Mode Selector
+            const btnPractice = document.getElementById('menu-mode-practice');
+            const btnTimeAttack = document.getElementById('menu-mode-timeattack');
+
+            btnPractice.addEventListener('click', () => {
+                state.gameMode = 'practice';
+                btnPractice.className = "py-2.5 px-3 rounded-xl border border-cyan-500/60 bg-cyan-500/20 text-cyan-300 font-bold text-xs flex flex-col items-center gap-0.5 transition-all";
+                btnTimeAttack.className = "py-2.5 px-3 rounded-xl border border-slate-700 bg-slate-900/60 text-slate-400 font-bold text-xs flex flex-col items-center gap-0.5 transition-all";
+                document.getElementById('mode-badge').innerText = "🎯 연습 사격 모드";
+            });
+
+            btnTimeAttack.addEventListener('click', () => {
+                state.gameMode = 'timeattack';
+                btnTimeAttack.className = "py-2.5 px-3 rounded-xl border border-amber-500/60 bg-amber-500/20 text-amber-300 font-bold text-xs flex flex-col items-center gap-0.5 transition-all";
+                btnPractice.className = "py-2.5 px-3 rounded-xl border border-slate-700 bg-slate-900/60 text-slate-400 font-bold text-xs flex flex-col items-center gap-0.5 transition-all";
+                document.getElementById('mode-badge').innerText = "⏱️ 30초 타임어택";
+            });
+
+            // Start Game
+            document.getElementById('btn-start-game').addEventListener('click', startGame);
+
+            // In-Game Buttons
+            document.getElementById('btn-reload').addEventListener('click', reloadWeapon);
+            document.getElementById('btn-menu').addEventListener('click', () => {
+                state.isPlaying = false;
+                clearInterval(state.timerInterval);
+                document.getElementById('ui-layer').classList.add('hidden');
+                document.getElementById('screen-start').classList.remove('hidden');
+            });
+
+            document.getElementById('btn-reset').addEventListener('click', () => {
+                state.score = 0;
+                state.combo = 0;
+                state.totalShots = 0;
+                state.totalHits = 0;
+                state.reactionTimes = [];
+                state.currentAmmo = WEAPONS[state.selectedWeapon].ammo;
+                updateAmmoUI();
+                updateHUD();
+            });
+
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                state.soundEnabled = !state.soundEnabled;
+                const icon = document.getElementById('icon-sound');
+                icon.className = state.soundEnabled ? "fa-solid fa-volume-high text-base sm:text-lg" : "fa-solid fa-volume-xmark text-base sm:text-lg text-rose-400";
+            });
+
+            document.getElementById('btn-laser').addEventListener('click', () => {
+                state.laserEnabled = !state.laserEnabled;
+                if (laserLine) laserLine.visible = state.laserEnabled;
+            });
+
+            // Result Modal Buttons
+            document.getElementById('btn-result-restart').addEventListener('click', () => {
+                document.getElementById('modal-result').classList.add('hidden');
+                startGame();
+            });
+
+            document.getElementById('btn-result-menu').addEventListener('click', () => {
+                document.getElementById('modal-result').classList.add('hidden');
+                document.getElementById('ui-layer').classList.add('hidden');
+                document.getElementById('screen-start').classList.remove('hidden');
+            });
+
+            // Developer Console
+            document.getElementById('btn-open-dev-menu')?.addEventListener('click', () => {
+                document.getElementById('modal-dev')?.classList.remove('hidden');
+            });
+
+            document.getElementById('btn-close-dev')?.addEventListener('click', () => {
+                document.getElementById('modal-dev')?.classList.add('hidden');
+            });
+
+            document.getElementById('dev-btn-unlock-akm')?.addEventListener('click', () => {
+                state.akmUnlocked = true;
+                unlockWeaponCard('akm');
+                document.getElementById('dev-msg-box').innerText = "AKM이 즉시 해금되었습니다!";
+            });
+
+            document.getElementById('dev-btn-unlock-secrets')?.addEventListener('click', () => {
+                state.secretsUnlocked = true;
+                unlockWeaponCard('secret1');
+                unlockWeaponCard('secret2');
+                document.getElementById('dev-msg-box').innerText = "비밀 총기 2종이 해금되었습니다!";
+            });
+
+            document.getElementById('dev-btn-score-dup')?.addEventListener('click', () => {
+                state.score = (state.score || 100) * 2;
+                updateHUD();
+                document.getElementById('dev-msg-box').innerText = `점수가 2배로 설정되었습니다: ${state.score}`;
+            });
+
+            document.getElementById('dev-btn-set-score')?.addEventListener('click', () => {
+                const val = parseInt(document.getElementById('dev-input-custom-score').value);
+                if (!isNaN(val)) {
+                    state.score = val;
+                    updateHUD();
+                    document.getElementById('dev-msg-box').innerText = `점수가 ${val}점으로 설정되었습니다.`;
+                }
+            });
+
+            // Auth Modal
+            document.getElementById('btn-open-login')?.addEventListener('click', () => {
+                document.getElementById('modal-auth')?.classList.remove('hidden');
+            });
+            document.getElementById('btn-close-auth')?.addEventListener('click', () => {
+                document.getElementById('modal-auth')?.classList.add('hidden');
+            });
+        });
+    </script>
+</body>
+</html>
